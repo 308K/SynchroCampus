@@ -1,27 +1,11 @@
-// 房间页：涂抹 / 热力图 / 决策建议三标签 + 定案导出闭环
+// 房间页：涂抹 / 热力图 / 决策建议三标签 + 定案导出闭环（Glisse Glass / SegmentedControl / Dialog / Sheet）
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Divider,
-  Drawer,
-  Group,
-  Modal,
-  Stack,
-  Tabs,
-  Text,
-  TextInput,
-  Title,
-} from '@mantine/core'
-import { notifications } from '@mantine/notifications'
+import { Button, Dialog, Glass, Input, SegmentedControl, Sheet, Spinner } from 'glisse'
 import confetti from 'canvas-confetti'
 import {
   IconArrowLeft,
   IconCalendar,
   IconClock,
-  IconConfetti,
   IconDoorExit,
   IconFlask,
   IconHourglass,
@@ -37,6 +21,7 @@ import { FinalizedPanel } from '../components/FinalizedPanel'
 import { HeatmapBoard } from '../components/HeatmapBoard'
 import { SharePopover } from '../components/SharePopover'
 import { TimeSlotPainter } from '../components/TimeSlotPainter'
+import { toast } from '../components/Toast'
 import { nicknameStore } from '../config'
 import {
   DEMO_ROOM_ID,
@@ -75,8 +60,14 @@ const CONFETTI_COLORS = ['#ddaacc', '#c07cad', '#9a5489', '#f3e4ee']
 
 function celebrate() {
   confetti({ particleCount: 130, spread: 100, origin: { y: 0.72 }, colors: CONFETTI_COLORS })
-  setTimeout(() => confetti({ particleCount: 70, angle: 60, spread: 60, origin: { x: 0, y: 0.8 }, colors: CONFETTI_COLORS }), 180)
-  setTimeout(() => confetti({ particleCount: 70, angle: 120, spread: 60, origin: { x: 1, y: 0.8 }, colors: CONFETTI_COLORS }), 330)
+  setTimeout(
+    () => confetti({ particleCount: 70, angle: 60, spread: 60, origin: { x: 0, y: 0.8 }, colors: CONFETTI_COLORS }),
+    180,
+  )
+  setTimeout(
+    () => confetti({ particleCount: 70, angle: 120, spread: 60, origin: { x: 1, y: 0.8 }, colors: CONFETTI_COLORS }),
+    330,
+  )
 }
 
 export function RoomPage({ id, navigate }: RoomPageProps) {
@@ -85,18 +76,18 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
   const [notFound, setNotFound] = useState<string | null>(null)
   const [nickname, setNickname] = useState(() => nicknameStore.get())
   const [mask, setMask] = useState<number[] | null>(null)
+  const [activeTab, setActiveTab] = useState('paint')
   const [saving, setSaving] = useState(false)
   const [injecting, setInjecting] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [finalizing, setFinalizing] = useState<ScoredWindow | null>(null)
   const [confirmAction, setConfirmAction] = useState<'delete' | 'leave' | null>(null)
   const [acting, setActing] = useState(false)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(false)
   const maskInitRef = useRef(false)
 
   const isDemoRoom = id === DEMO_ROOM_ID
 
-  /** 演示房间：端侧数据直读（零后端），isSelf/isOwner 随会话用户联动 */
   const applyDemoData = (userId: string | null) => {
     const d = loadDemoRoom(userId)
     setData({ room: d.room, participants: d.participants, isOwner: d.isOwner })
@@ -105,7 +96,7 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
 
   const fetchRoom = useCallback(
     async (silent = false) => {
-      if (isDemoRoom) return // 演示房间走端侧数据层（见 applyDemoData），无远端状态可同步
+      if (isDemoRoom) return
       try {
         const res = await unwrap(await api.rooms({ id }).get())
         setData({ room: res.room as RoomDTO, participants: res.participants, isOwner: res.isOwner })
@@ -114,9 +105,9 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
         if (err instanceof ApiError) {
           if (err.status === 404) setNotFound(err.message)
           else if (err.status === 401) tokenStore.clear()
-          else if (!silent) notifications.show({ color: 'red', message: err.message })
+          else if (!silent) toast.show({ tone: 'danger', message: err.message })
         } else if (!silent) {
-          notifications.show({ color: 'red', message: '房间数据同步失败' })
+          toast.show({ tone: 'danger', message: '房间数据同步失败' })
         }
       }
     },
@@ -130,13 +121,10 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
     void fetchRoom()
   }, [id, fetchRoom])
 
-  // 演示房间数据装载：随房间 id 与会话用户变化重读端侧存储（进入/会话恢复/登出联动）；
-  // 声明在挂载 effect 之后，保证同一提交内晚于 setData(null) 执行
   useEffect(() => {
     if (isDemoRoom) applyDemoData(user?.id ?? null)
   }, [id, isDemoRoom, user])
 
-  // 协同轮询：8 秒同步其他成员的涂抹结果（页面可见时）
   useEffect(() => {
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void fetchRoom(true)
@@ -144,7 +132,6 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
     return () => clearInterval(timer)
   }, [fetchRoom])
 
-  // 涂抹掩码初始化：优先本人历史提交，其次匿名昵称匹配，否则全忙碌
   useEffect(() => {
     if (!data || mask !== null || maskInitRef.current) return
     const mine =
@@ -179,9 +166,9 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
         await fetchRoom(true)
       }
       nicknameStore.set(name)
-      notifications.show({ color: 'brand', message: '时间偏好已提交，全员热力图已同步' })
+      toast.show({ tone: 'brand', message: '时间偏好已提交，全员热力图已同步' })
     } catch (err) {
-      notifications.show({ color: 'red', message: err instanceof ApiError ? err.message : '提交失败' })
+      toast.show({ tone: 'danger', message: err instanceof ApiError ? err.message : '提交失败' })
     } finally {
       setSaving(false)
     }
@@ -205,9 +192,9 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
         }
         await fetchRoom(true)
       }
-      notifications.show({ color: 'brand', message: `已注入${MOCK_NAMES.length}位模拟参与者的冲突日程` })
+      toast.show({ tone: 'brand', message: `已注入${MOCK_NAMES.length}位模拟参与者的冲突日程` })
     } catch (err) {
-      notifications.show({ color: 'red', message: err instanceof ApiError ? err.message : 'Mock注入失败' })
+      toast.show({ tone: 'danger', message: err instanceof ApiError ? err.message : 'Mock注入失败' })
     } finally {
       setInjecting(false)
     }
@@ -228,9 +215,9 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
         setMask(null)
         await fetchRoom(true)
       }
-      notifications.show({ color: 'brand', message: '演示数据已重置为初始示例状态' })
+      toast.show({ tone: 'brand', message: '演示数据已重置为初始示例状态' })
     } catch (err) {
-      notifications.show({ color: 'red', message: err instanceof ApiError ? err.message : '重置失败' })
+      toast.show({ tone: 'danger', message: err instanceof ApiError ? err.message : '重置失败' })
     } finally {
       setResetting(false)
     }
@@ -245,11 +232,11 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
     setActing(true)
     try {
       await unwrap(await api.rooms({ id: data.room.id }).delete())
-      notifications.show({ color: 'brand', message: `房间「${data.room.title}」已删除` })
+      toast.show({ tone: 'brand', message: `房间「${data.room.title}」已删除` })
       setConfirmAction(null)
       navigate('/')
     } catch (err) {
-      notifications.show({ color: 'red', message: err instanceof ApiError ? err.message : '删除失败' })
+      toast.show({ tone: 'danger', message: err instanceof ApiError ? err.message : '删除失败' })
     } finally {
       setActing(false)
     }
@@ -268,13 +255,13 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
           ),
         )
       }
-      notifications.show({ color: 'brand', message: `已退出「${data.room.title}」` })
+      toast.show({ tone: 'brand', message: `已退出「${data.room.title}」` })
       setConfirmAction(null)
       maskInitRef.current = false
       setMask(null)
       navigate('/')
     } catch (err) {
-      notifications.show({ color: 'red', message: err instanceof ApiError ? err.message : '退出失败' })
+      toast.show({ tone: 'danger', message: err instanceof ApiError ? err.message : '退出失败' })
     } finally {
       setActing(false)
     }
@@ -294,15 +281,13 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
         finalizeDemo(selectedSlot)
         applyDemoData(user?.id ?? null)
       } else {
-        await unwrap(
-          await api.rooms({ id: data.room.id }).finalize.post({ selectedSlot }),
-        )
+        await unwrap(await api.rooms({ id: data.room.id }).finalize.post({ selectedSlot }))
         await fetchRoom(true)
       }
       celebrate()
-      setDrawerOpen(true)
+      setSheetOpen(true)
     } catch (err) {
-      notifications.show({ color: 'red', message: err instanceof ApiError ? err.message : '定案失败' })
+      toast.show({ tone: 'danger', message: err instanceof ApiError ? err.message : '定案失败' })
     } finally {
       setFinalizing(null)
     }
@@ -310,22 +295,32 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
 
   if (notFound) {
     return (
-      <Stack maw={640} mx="auto" py="xl" gap="md">
-        <Alert color="red" title="房间不存在">
-          {notFound}
-        </Alert>
-        <Button leftSection={<IconArrowLeft size={16} />} variant="light" onClick={() => navigate('/')}>
-          返回首页
-        </Button>
-      </Stack>
+      <div className="sc-container" style={{ maxWidth: 640, paddingBlock: 32 }}>
+        <Glass variant="regular" className="sc-glass-card" style={{ borderRadius: 22 }}>
+          <div className="sc-stack">
+            <div className="sc-alert sc-alert--danger">
+              <div>
+                <div className="sc-fw-700">房间不存在</div>
+                <div>{notFound}</div>
+              </div>
+            </div>
+            <div>
+              <Button icon={<IconArrowLeft />} onClick={() => navigate('/')}>
+                返回首页
+              </Button>
+            </div>
+          </div>
+        </Glass>
+      </div>
     )
   }
 
   if (!data || !mask) {
     return (
-      <Text ta="center" c="dimmed" py="xl">
-        正在加载房间时空配置…
-      </Text>
+      <div className="sc-row" style={{ justifyContent: 'center', paddingBlock: 64 }}>
+        <Spinner aria-label="正在加载房间时空配置" />
+        <span className="sc-text-sm sc-dimmed">正在加载房间时空配置…</span>
+      </div>
     )
   }
 
@@ -336,201 +331,188 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
   const dateSpan = `${room.startDate}~${room.endDate}（${daysOf(room)}天）`
 
   return (
-    <Stack gap="md" maw={1180} mx="auto" w="100%">
-      <Group justify="space-between" align="flex-start" wrap="wrap">
-        <Group gap="sm" wrap="wrap">
-          <Button variant="subtle" size="compact-sm" leftSection={<IconArrowLeft size={14} />} onClick={() => navigate('/')}>
+    <div className="sc-container sc-container--wide sc-stack">
+      <div className="sc-row sc-row--between" style={{ alignItems: 'flex-start' }}>
+        <div className="sc-row">
+          <Button size="sm" icon={<IconArrowLeft />} onClick={() => navigate('/')}>
             首页
           </Button>
-          <Title order={3} lineClamp={1}>
-            {room.title}
-          </Title>
-          {isDemo && (
-            <Badge color="grape" variant="light">
-              演示会话
-            </Badge>
-          )}
+          <h1 className="sc-room-title">{room.title}</h1>
+          {isDemo && <span className="sc-badge sc-badge--grape">演示会话</span>}
           {finalized ? (
-            <Badge color="brand" variant="light" leftSection={<IconLock size={11} />}>
+            <span className="sc-badge sc-badge--brand">
+              <IconLock size={12} />
               已定案
-            </Badge>
+            </span>
           ) : (
-            <Badge color="green" variant="light">
-              协同中
-            </Badge>
+            <span className="sc-badge sc-badge--green">协同中</span>
           )}
-        </Group>
-        <Group gap="sm" wrap="wrap">
-          {/* 演示会话随时可重置（含定案后），保证示例流程可反复体验 */}
+        </div>
+        <div className="sc-row">
           {isDemo && (
-            <Button
-              variant="light"
-              color="gray"
-              leftSection={<IconRefresh size={16} />}
-              loading={resetting}
-              onClick={() => void handleResetDemo()}
-            >
+            <Button icon={<IconRefresh />} loading={resetting} onClick={() => void handleResetDemo()}>
               重置演示
             </Button>
           )}
           {!finalized && (
-            <Button
-              variant="light"
-              color="grape"
-              leftSection={<IconFlask size={16} />}
-              loading={injecting}
-              onClick={() => void handleInjectMock()}
-            >
+            <Button icon={<IconFlask />} loading={injecting} onClick={() => void handleInjectMock()}>
               注入Mock数据
             </Button>
           )}
           {isOwner && !isDemo && (
-            <Button variant="light" color="red" leftSection={<IconTrash size={16} />} onClick={() => setConfirmAction('delete')}>
+            <Button destructive icon={<IconTrash />} onClick={() => setConfirmAction('delete')}>
               删除房间
             </Button>
           )}
           {!isOwner && isParticipant && (
-            <Button variant="light" color="red" leftSection={<IconDoorExit size={16} />} onClick={() => setConfirmAction('leave')}>
+            <Button destructive icon={<IconDoorExit />} onClick={() => setConfirmAction('leave')}>
               退出房间
             </Button>
           )}
           <SharePopover roomId={room.id} />
-        </Group>
-      </Group>
+        </div>
+      </div>
 
-      <Modal
-        opened={confirmAction != null}
-        onClose={() => setConfirmAction(null)}
+      <Dialog
+        open={confirmAction != null}
+        onOpenChange={(o) => {
+          if (!o) setConfirmAction(null)
+        }}
         title={confirmAction === 'delete' ? '删除房间' : '退出房间'}
-        centered
-        size="sm"
-      >
-        <Stack gap="md">
-          <Text size="sm">
-            {confirmAction === 'delete'
-              ? `将永久删除「${room.title}」及全部${participants.length}位参与者的时间数据，不可恢复。确认删除？`
-              : `退出后你的时间偏好将从「${room.title}」移除，可重新加入。确认退出？`}
-          </Text>
-          <Group justify="flex-end" gap="sm">
-            <Button variant="light" color="gray" onClick={() => setConfirmAction(null)}>
-              取消
-            </Button>
+        description={
+          confirmAction === 'delete'
+            ? `将永久删除「${room.title}」及全部${participants.length}位参与者的时间数据，不可恢复。确认删除？`
+            : `退出后你的时间偏好将从「${room.title}」移除，可重新加入。确认退出？`
+        }
+        actions={
+          <>
+            <Button onClick={() => setConfirmAction(null)}>取消</Button>
             <Button
-              color="red"
+              destructive
               loading={acting}
               onClick={() => void (confirmAction === 'delete' ? handleDeleteRoom() : handleLeaveRoom())}
             >
               {confirmAction === 'delete' ? '永久删除' : '确认退出'}
             </Button>
-          </Group>
-        </Stack>
-      </Modal>
+          </>
+        }
+      />
 
-      <Card shadow="sm" padding="sm" radius="md" withBorder>
-        <Group gap="lg" wrap="wrap">
-          <Group gap={6} wrap="nowrap">
-            <IconCalendar size={15} color="var(--mantine-color-dimmed)" />
-            <Text size="sm" c="dimmed">
-              {dateSpan}
-            </Text>
-          </Group>
-          <Group gap={6} wrap="nowrap">
-            <IconClock size={15} color="var(--mantine-color-dimmed)" />
-            <Text size="sm" c="dimmed">
-              每日{room.startHour}:00–{room.endHour}:00
-            </Text>
-          </Group>
-          <Group gap={6} wrap="nowrap">
-            <IconHourglass size={15} color="var(--mantine-color-dimmed)" />
-            <Text size="sm" c="dimmed">
-              时长{room.durationMinutes}分钟
-            </Text>
-          </Group>
-          <Group gap={6} wrap="nowrap">
-            <IconUsers size={15} color="var(--mantine-color-dimmed)" />
-            <Text size="sm" c="dimmed">
-              {participants.length}人已提交
-            </Text>
-          </Group>
+      <Glass variant="regular" className="sc-glass-card--compact" style={{ borderRadius: 18 }}>
+        <div className="sc-row" style={{ gap: 18 }}>
+          <span className="sc-row sc-row--nowrap sc-text-sm sc-dimmed" style={{ gap: 6 }}>
+            <IconCalendar size={15} />
+            {dateSpan}
+          </span>
+          <span className="sc-row sc-row--nowrap sc-text-sm sc-dimmed" style={{ gap: 6 }}>
+            <IconClock size={15} />
+            每日{room.startHour}:00–{room.endHour}:00
+          </span>
+          <span className="sc-row sc-row--nowrap sc-text-sm sc-dimmed" style={{ gap: 6 }}>
+            <IconHourglass size={15} />
+            时长{room.durationMinutes}分钟
+          </span>
+          <span className="sc-row sc-row--nowrap sc-text-sm sc-dimmed" style={{ gap: 6 }}>
+            <IconUsers size={15} />
+            {participants.length}人已提交
+          </span>
           {isOwner && !isDemo && (
-            <Text size="sm" c="brand" fw={600}>
+            <span className="sc-text-sm sc-fw-600" style={{ color: 'var(--sc-brand-accent)' }}>
               你是房主
-            </Text>
+            </span>
           )}
-        </Group>
-      </Card>
+        </div>
+      </Glass>
 
       {finalized && (
-        <Card shadow="sm" padding="lg" radius="md" withBorder style={{ borderColor: 'var(--mantine-color-brand-4)' }}>
-          <Stack gap="sm">
-            <Group justify="space-between">
-              <Text fw={700}>
-                <Group gap={6}>
-                  <IconLock size={15} />
-                  定案时段
-                </Group>
-              </Text>
+        <Glass
+          variant="regular"
+          tint="rgba(221, 170, 204, 0.16)"
+          className="sc-glass-card"
+          style={{ borderRadius: 22 }}
+        >
+          <div className="sc-stack sc-stack--sm">
+            <div className="sc-row sc-row--between">
+              <div className="sc-row sc-fw-700" style={{ gap: 6 }}>
+                <IconLock size={15} />
+                定案时段
+              </div>
               {isOwner && (
-                <Button variant="light" size="compact-sm" onClick={() => setDrawerOpen(true)}>
+                <Button size="sm" onClick={() => setSheetOpen(true)}>
                   查看导出
                 </Button>
               )}
-            </Group>
+            </div>
             <FinalizedPanel room={room} slot={finalized} participants={participants} inviteLink={inviteLink} />
-          </Stack>
-        </Card>
+          </div>
+        </Glass>
       )}
 
-      <Tabs defaultValue="paint" keepMounted={false}>
-        <Tabs.List>
-          <Tabs.Tab value="paint" disabled={false}>
-            我的时间
-          </Tabs.Tab>
-          <Tabs.Tab value="heat">全员热力图</Tabs.Tab>
-          <Tabs.Tab value="agent">决策建议</Tabs.Tab>
-        </Tabs.List>
+      <div className="sc-stack">
+        <div>
+          <SegmentedControl
+            aria-label="房间视图"
+            value={activeTab}
+            onValueChange={setActiveTab}
+            items={[
+              { value: 'paint', label: '我的时间' },
+              { value: 'heat', label: '全员热力图' },
+              { value: 'agent', label: '决策建议' },
+            ]}
+          />
+        </div>
 
-        <Tabs.Panel value="paint" pt="md">
-          <Stack gap="md">
-            {finalized && (
-              <Alert color="brand" variant="light" icon={<IconLock size={16} />}>
-                房间已定案锁定，时间矩阵仅供回看。
-              </Alert>
-            )}
-            <Group align="flex-end" gap="sm">
-              <TextInput
-                label="我的昵称"
-                placeholder="展示在热力图与名单中"
-                value={nickname}
-                onChange={(e) => setNickname(e.currentTarget.value)}
-                w={220}
-                maxLength={20}
+        {activeTab === 'paint' && (
+          <Glass variant="regular" className="sc-glass-card" style={{ borderRadius: 22 }}>
+            <div className="sc-stack">
+              {finalized && (
+                <div className="sc-alert sc-alert--brand">
+                  <IconLock size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>房间已定案锁定，时间矩阵仅供回看。</span>
+                </div>
+              )}
+              <div className="sc-row sc-row--align-end">
+                <div className="sc-field" style={{ width: 220 }}>
+                  <label className="sc-label" htmlFor="sc-my-nickname">
+                    我的昵称
+                  </label>
+                  <Input
+                    id="sc-my-nickname"
+                    placeholder="展示在热力图与名单中"
+                    value={nickname}
+                    onValueChange={setNickname}
+                    maxLength={20}
+                  />
+                </div>
+                <Button
+                  variant="filled"
+                  loading={saving}
+                  disabled={finalized != null}
+                  onClick={() => void handleSave()}
+                >
+                  保存我的时间
+                </Button>
+                <span className="sc-text-xs sc-dimmed" style={{ paddingBottom: 6 }}>
+                  掩码将序列化为等长位图传输（当前{mask.length}槽位）
+                </span>
+              </div>
+              <TimeSlotPainter
+                room={room}
+                mask={mask}
+                onMaskChange={setMask}
+                locked={finalized != null}
               />
-              <Button
-                loading={saving}
-                disabled={finalized != null}
-                onClick={() => void handleSave()}
-              >
-                保存我的时间
-              </Button>
-              <Text size="xs" c="dimmed" mb="calc(0.375rem)">
-                掩码将序列化为等长位图传输（当前{mask.length}槽位）
-              </Text>
-            </Group>
-            <TimeSlotPainter
-              room={room}
-              mask={mask}
-              onMaskChange={setMask}
-              locked={finalized != null}
-            />
-          </Stack>
-        </Tabs.Panel>
+            </div>
+          </Glass>
+        )}
 
-        <Tabs.Panel value="heat" pt="md">
-          <HeatmapBoard room={room} participants={participants} myNickname={myNickname} />
-        </Tabs.Panel>
+        {activeTab === 'heat' && (
+          <Glass variant="regular" className="sc-glass-card" style={{ borderRadius: 22 }}>
+            <HeatmapBoard room={room} participants={participants} myNickname={myNickname} />
+          </Glass>
+        )}
 
-        <Tabs.Panel value="agent" pt="md">
+        {activeTab === 'agent' && (
           <AgentDecisionDeck
             room={room}
             participants={participants}
@@ -539,36 +521,33 @@ export function RoomPage({ id, navigate }: RoomPageProps) {
             onFinalize={(w) => void handleFinalize(w)}
             finalizing={finalizing}
           />
-        </Tabs.Panel>
-      </Tabs>
-
-      <Drawer
-        opened={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        title={
-          <Group gap={6} wrap="nowrap">
-            <IconConfetti size={16} color="var(--mantine-color-brand-6)" />
-            <span>定案完成</span>
-          </Group>
-        }
-        position="right"
-        size="lg"
-      >
-        {finalized ? (
-          <Stack gap="md">
-            <Text size="sm" c="dimmed">
-              房间「{room.title}」已锁定，以下为派发入口：
-            </Text>
-            <FinalizedPanel room={room} slot={finalized} participants={participants} inviteLink={inviteLink} />
-            <Divider label="后续" labelPosition="left" />
-            <Text size="xs" c="dimmed">
-              共 {daysOf(room)} 天窗口 · {participants.length} 位参与者完成涂抹；定案数据持久化于房间记录，可随时回看。
-            </Text>
-          </Stack>
-        ) : (
-          <Text c="dimmed">暂无定案数据</Text>
         )}
-      </Drawer>
-    </Stack>
+      </div>
+
+      <Sheet
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        title="定案完成"
+        closeButton
+        snapPoints={[0.6, 0.9]}
+      >
+        <div style={{ padding: '4px 20px 24px' }}>
+          {finalized ? (
+            <div className="sc-stack">
+              <div className="sc-text-sm sc-dimmed">
+                房间「{room.title}」已锁定，以下为派发入口：
+              </div>
+              <FinalizedPanel room={room} slot={finalized} participants={participants} inviteLink={inviteLink} />
+              <div className="sc-divider">后续</div>
+              <div className="sc-text-xs sc-dimmed">
+                共{daysOf(room)}天窗口·{participants.length}位参与者完成涂抹；定案数据持久化于房间记录，可随时回看。
+              </div>
+            </div>
+          ) : (
+            <div className="sc-text-sm sc-dimmed">暂无定案数据</div>
+          )}
+        </div>
+      </Sheet>
+    </div>
   )
 }

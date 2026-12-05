@@ -1,8 +1,9 @@
-// 邀请分享：短链复制 + 二维码
+// 邀请分享：Glisse Modal + 短链复制 + 二维码
 import { useEffect, useState } from 'react'
-import { Button, CopyButton, Image, Popover, Stack, Text, TextInput, Tooltip } from '@mantine/core'
-import { IconCopy, IconCheck, IconQrcode } from '@tabler/icons-react'
+import { Button, Input, Modal } from 'glisse'
+import { IconCheck, IconCopy, IconQrcode } from '@tabler/icons-react'
 import QRCode from 'qrcode'
+import { copyText } from '../lib/notice'
 
 interface SharePopoverProps {
   roomId: string
@@ -11,6 +12,7 @@ interface SharePopoverProps {
 export function SharePopover({ roomId }: SharePopoverProps) {
   const [opened, setOpened] = useState(false)
   const [qr, setQr] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const link = `${window.location.origin}/#/room/${roomId}`
 
   useEffect(() => {
@@ -20,35 +22,55 @@ export function SharePopover({ roomId }: SharePopoverProps) {
       .catch(() => setQr(null))
   }, [opened, link, qr])
 
+  const handleCopy = async () => {
+    const ok = await copyText(link)
+    if (ok) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    }
+  }
+
   return (
-    <Popover opened={opened} onChange={setOpened} position="bottom" width={320} withArrow shadow="md">
-      <Popover.Target>
-        <Button variant="light" leftSection={<IconQrcode size={16} />} onClick={() => setOpened((v) => !v)}>
-          分享邀请
-        </Button>
-      </Popover.Target>
-      <Popover.Dropdown>
-        <Stack gap="sm">
-          <Text size="sm" fw={600}>
-            邀请成员加入「序时」协同
-          </Text>
-          <TextInput readOnly value={link} rightSectionWidth={76} rightSection={
-            <CopyButton value={link} timeout={2000}>
-              {({ copied, copy }) => (
-                <Tooltip label={copied ? '已复制' : '复制链接'}>
-                  <Button size="compact-xs" color={copied ? 'brand' : 'gray'} onClick={copy} leftSection={copied ? <IconCheck size={12}/> : <IconCopy size={12} />}>
-                    {copied ? '已复制' : '复制'}
-                  </Button>
-                </Tooltip>
-              )}
-            </CopyButton>
-          } />
-          {qr && <Image src={qr} maw={200} mx="auto" radius="sm" alt="房间邀请二维码" />}
-          <Text size="xs" c="dimmed" ta="center">
-            微信/QQ扫码或转发链接，成员无需注册即可涂抹时间
-          </Text>
-        </Stack>
-      </Popover.Dropdown>
-    </Popover>
+    <>
+      <Button icon={<IconQrcode />} onClick={() => setOpened(true)}>
+        分享邀请
+      </Button>
+      <Modal open={opened} onOpenChange={setOpened} size="sm">
+        <Modal.Header>
+          <Modal.Title>邀请成员加入「序时」协同</Modal.Title>
+          <Modal.Close />
+        </Modal.Header>
+        <Modal.Body>
+          <div className="sc-stack sc-stack--sm" style={{ alignItems: 'center' }}>
+            <Input
+              aria-label="房间邀请链接"
+              readOnly
+              value={link}
+              onValueChange={() => {}}
+              style={{ width: '100%' }}
+              trailing={
+                <Button
+                  variant={copied ? 'filled' : 'glass'}
+                  icon={copied ? <IconCheck /> : <IconCopy />}
+                  onClick={() => void handleCopy()}
+                >
+                  {copied ? '已复制' : '复制'}
+                </Button>
+              }
+            />
+            {qr && (
+              <img
+                src={qr}
+                alt="房间邀请二维码"
+                style={{ width: 200, height: 200, borderRadius: 12, display: 'block' }}
+              />
+            )}
+            <div className="sc-text-xs sc-dimmed" style={{ textAlign: 'center' }}>
+              微信/QQ扫码或转发链接，成员无需注册即可涂抹时间
+            </div>
+          </div>
+        </Modal.Body>
+      </Modal>
+    </>
   )
 }

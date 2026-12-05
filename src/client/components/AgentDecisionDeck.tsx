@@ -1,12 +1,11 @@
-// 智能体决策甲板：Top-3 最优排程窗口 + 解释性加扣分指标 + 房主采纳
+// 智能体决策甲板：Top-3 最优排程窗口 + 解释性加扣分指标 + 房主采纳（Glisse Glass + Progress + Button）
 import { useMemo } from 'react'
-import { Alert, Badge, Button, Card, Group, RingProgress, SimpleGrid, Stack, Text } from '@mantine/core'
+import { Button, Glass, Progress } from 'glisse'
 import { IconCrown, IconMedal, IconMedal2, IconSparkles, IconTrophy } from '@tabler/icons-react'
 import { computeTopWindows, scoreBreakdownText, windowTags } from '../lib/scheduler'
 import { windowRange, type ParticipantDTO, type RoomDTO, type ScoredWindow } from '../lib/room'
 import { fmtDateFull } from '../lib/temporal'
 
-/** Top-3 排名图标（Tabler，替代 emoji） */
 const RANK_ICONS = [IconTrophy, IconMedal2, IconMedal] as const
 
 interface AgentDecisionDeckProps {
@@ -18,6 +17,52 @@ interface AgentDecisionDeckProps {
   finalizing: ScoredWindow | null
 }
 
+function mapTagTone(color: string): string {
+  switch (color) {
+    case 'brand':
+    case 'pink':
+    case 'violet':
+      return 'brand'
+    case 'green':
+    case 'teal':
+      return 'green'
+    case 'orange':
+    case 'yellow':
+      return 'orange'
+    case 'red':
+      return 'red'
+    case 'grape':
+      return 'grape'
+    default:
+      return 'gray'
+  }
+}
+
+function AttendanceRing({ ratio }: { ratio: number }) {
+  const pct = Math.round(ratio * 100)
+  const r = 34
+  const c = 2 * Math.PI * r
+  const offset = c * (1 - Math.min(Math.max(ratio, 0), 1))
+  return (
+    <div className="sc-ring" aria-label={`平均到场率${pct}%`}>
+      <svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true">
+        <circle cx="42" cy="42" r={r} fill="none" stroke="var(--sc-border)" strokeWidth="7" />
+        <circle
+          cx="42"
+          cy="42"
+          r={r}
+          fill="none"
+          stroke="var(--lg-fill)"
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+        />
+      </svg>
+      <span className="sc-ring-label">{pct}%</span>
+    </div>
+  )
+}
 
 export function AgentDecisionDeck({
   room,
@@ -31,21 +76,26 @@ export function AgentDecisionDeck({
 
   if (participants.length === 0) {
     return (
-      <Alert color="brand" variant="light" title="等待群体时空数据">
-        目前还没有人提交时间偏好。先在「我的时间」标签页涂抹你的空闲时段，或点击顶部「注入Mock数据」一键生成多方冲突演示。
-      </Alert>
+      <Glass variant="regular" className="sc-glass-card" style={{ borderRadius: 22 }}>
+        <div className="sc-stack sc-stack--xs">
+          <div className="sc-fw-700">等待群体时空数据</div>
+          <div className="sc-text-sm sc-dimmed">
+            目前还没有人提交时间偏好。先在「我的时间」标签页涂抹你的空闲时段，或点击顶部「注入Mock数据」一键生成多方冲突演示。
+          </div>
+        </div>
+      </Glass>
     )
   }
 
   return (
-    <Stack gap="md">
-      <Group gap="sm">
-        <IconSparkles size={18} color="var(--mantine-color-brand-6)" />
-        <Text size="sm" c="dimmed">
+    <div className="sc-stack">
+      <div className="sc-row" style={{ gap: 8 }}>
+        <IconSparkles size={18} style={{ color: 'var(--sc-brand-accent)', flexShrink: 0 }} />
+        <span className="sc-text-sm sc-dimmed">
           端侧启发式约束规划已遍历全部候选窗口（到场率×100/餐时−25/夜间−40/连续性+8），以下为全局最优Top 3：
-        </Text>
-      </Group>
-      <SimpleGrid cols={{ base: 1, sm: 1, md: 3 }}>
+        </span>
+      </div>
+      <div className="sc-grid-3">
         {windows.map((w, i) => {
           const range = windowRange(room, w.dayIndex, w.startSlot, w.slotCount)
           const tags = windowTags(w, i)
@@ -58,76 +108,67 @@ export function AgentDecisionDeck({
           const adopted = finalizedJson != null && finalizedJson === JSON.stringify(payload)
           const busy = finalizing != null && finalizing.dayIndex === w.dayIndex && finalizing.startSlot === w.startSlot
           return (
-            <Card
+            <Glass
               key={`${w.dayIndex}-${w.startSlot}`}
-              shadow="sm"
-              padding="lg"
-              radius="md"
-              withBorder
-              style={i === 0 ? { borderColor: 'var(--mantine-color-brand-4)', borderWidth: 2 } : undefined}
+              variant="regular"
+              tint={i === 0 ? 'rgba(221, 170, 204, 0.16)' : undefined}
+              className="sc-glass-card"
+              style={{ borderRadius: 22 }}
             >
-              <Stack gap="sm" h="100%">
-                <Group justify="space-between" wrap="nowrap">
-                  <Group gap={6} wrap="nowrap">
-                    <RankIcon size={18} color={i === 0 ? 'var(--mantine-color-brand-6)' : 'var(--mantine-color-dimmed)'} />
-                    <Text fw={700} size="lg">
-                      {fmtDateFull(range.date)}
-                    </Text>
-                  </Group>
-                  {adopted && <Badge color="brand" variant="filled">已采纳</Badge>}
-                </Group>
-                <Text fw={700} fz="xl" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {range.startTime} – {range.endTime}
-                </Text>
-                <Group gap={6}>
+              <div className="sc-stack sc-stack--sm" style={{ height: '100%' }}>
+                <div className="sc-row sc-row--between sc-row--nowrap">
+                  <div className="sc-row sc-row--nowrap" style={{ gap: 6 }}>
+                    <RankIcon
+                      size={18}
+                      style={{ color: i === 0 ? 'var(--sc-brand-accent)' : 'var(--sc-dimmed)', flexShrink: 0 }}
+                    />
+                    <span className="sc-text-lg sc-fw-700">{fmtDateFull(range.date)}</span>
+                  </div>
+                  {adopted && <span className="sc-badge sc-badge--brand-filled">已采纳</span>}
+                </div>
+
+                <div className="sc-text-xl sc-fw-700 sc-tabular">
+                  {range.startTime}–{range.endTime}
+                </div>
+
+                <div className="sc-row" style={{ gap: 6 }}>
                   {tags.map((tag) => (
-                    <Badge key={tag.label} size="sm" variant="light" color={tag.color}>
+                    <span key={tag.label} className={`sc-badge sc-badge--${mapTagTone(tag.color)}`}>
                       {tag.label}
-                    </Badge>
+                    </span>
                   ))}
-                </Group>
-                <Group justify="space-between" align="center" mt="auto" wrap="nowrap">
-                  <RingProgress
-                    size={86}
-                    thickness={8}
-                    roundCaps
-                    sections={[{ value: Math.round(w.avgR * 100), color: 'brand', tooltip: '平均到场率' }]}
-                    label={
-                      <Text ta="center" fz="sm" fw={700}>
-                        {Math.round(w.avgR * 100)}%
-                      </Text>
-                    }
-                  />
-                  <Stack gap={4} style={{ flex: 1 }}>
-                    <Text size="xs" c="dimmed">
-                      平均到场率{Math.round(w.avgR * 100)}%
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {scoreBreakdownText(w)}
-                    </Text>
-                  </Stack>
-                </Group>
+                </div>
+
+                <div className="sc-row sc-row--nowrap" style={{ gap: 12, marginTop: 'auto' }}>
+                  <AttendanceRing ratio={w.avgR} />
+                  <div className="sc-stack sc-stack--xs" style={{ flex: 1 }}>
+                    <span className="sc-text-xs sc-dimmed">平均到场率{Math.round(w.avgR * 100)}%</span>
+                    <Progress aria-label={`方案${i + 1}平均到场率`} value={w.avgR} />
+                    <span className="sc-text-xs sc-dimmed">{scoreBreakdownText(w)}</span>
+                  </div>
+                </div>
+
                 {isOwner && finalizedJson == null && (
                   <Button
-                    leftSection={<IconCrown size={15} />}
-                    variant={i === 0 ? 'filled' : 'light'}
+                    icon={<IconCrown />}
+                    variant={i === 0 ? 'filled' : 'glass'}
                     loading={busy}
                     onClick={() => onFinalize(w)}
-                    fullWidth
+                    style={{ width: '100%' }}
                   >
                     采纳此方案
                   </Button>
                 )}
-              </Stack>
-            </Card>
+              </div>
+            </Glass>
           )
         })}
-      </SimpleGrid>
+      </div>
       {!isOwner && finalizedJson == null && (
-        <Text size="xs" c="dimmed" ta="center">
+        <div className="sc-text-xs sc-dimmed" style={{ textAlign: 'center' }}>
           推荐方案由房间所有者确认定案；当前你以参与者身份查看。
-        </Text>
+        </div>
       )}
-    </Stack>
+    </div>
   )
 }

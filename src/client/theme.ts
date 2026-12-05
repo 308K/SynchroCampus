@@ -1,6 +1,5 @@
-// Mantine 主题：品牌色阶由 OKLCH 亮度分层程序化生成（锚点 #ddaacc）
-// 色阶不再手工挑色：固定 #ddaacc 的色相/彩度，按亮度等差展开 10 级（Mantine shade 0 最浅 → 9 最深）
-import { createTheme, type MantineColorsTuple } from '@mantine/core'
+// 主题系统：品牌色阶由 OKLCH 亮度分层程序化生成（锚点 #ddaacc）+ Glisse data-theme 同步
+import { createContext, createElement, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
 // ---------- OKLCH ↔ sRGB 纯数学转换（Björn Ottosson 的标准矩阵） ----------
 type OKLCH = { l: number; c: number; h: number }
@@ -79,42 +78,99 @@ export function contrastRatio(hexA: string, hexB: string): number {
 }
 
 // ---------- 品牌色阶生成 ----------
-// Mantine 约定：shade 0 最浅 → 9 最深（填充按钮浅色用 7、深色用 7，需对白字 ≥4.5:1）
 const ANCHOR = '#ddaacc' // shade 3 精确等于锚点色
 const anchor = hexToOklch(ANCHOR)
-// 亮度分层：以锚点亮度为中心、每级 0.06 等差向深处推进；彩度向两端轻微收敛（浅端/深端略降饱和更耐看）
-const brandShades: string[] = Array.from({ length: 10 }, (_, i) => {
-  const l = Math.min(Math.max(anchor.l - (i - 3) * 0.06, 0.25), 0.985)
-  const chroma = anchor.c * (1 - Math.abs(i - 4) * 0.045)
-  return oklchToHex({ l, c: Math.max(chroma, 0.01), h: anchor.h })
-})
-// 色域收缩的转换会有 ±1/255 的往返误差：shade 3 精确锚定为 #ddaacc
-brandShades[3] = ANCHOR
-const BRAND_TUPLE = brandShades as unknown as MantineColorsTuple
+export const BRAND_SHADES: readonly string[] = (() => {
+  const shades = Array.from({ length: 10 }, (_, i) => {
+    const l = Math.min(Math.max(anchor.l - (i - 3) * 0.06, 0.25), 0.985)
+    const chroma = anchor.c * (1 - Math.abs(i - 4) * 0.045)
+    return oklchToHex({ l, c: Math.max(chroma, 0.01), h: anchor.h })
+  })
+  shades[3] = ANCHOR
+  return shades
+})()
 
-/** 浅色模式大标题色：从色阶中选对 #F3F0EE 页面底对比度 ≥3:1 的最浅一级（保持品牌色相） */
+/** 填充按钮主强调色（shade 7，对白字对比度 ≥4.5:1 过 AA） */
+export const BRAND_ACCENT = BRAND_SHADES[7]
+/** 浅色模式大标题色：从色阶中选对 #F3F0EE 页面底对比度 ≥3:1 的最浅一级 */
 export const PAGE_BG_LIGHT = '#f3f0ee'
-export const HERO_TITLE_LIGHT = BRAND_TUPLE.find((hex) => contrastRatio(hex, PAGE_BG_LIGHT) >= 3) ?? BRAND_TUPLE[6]
+export const HERO_TITLE_LIGHT = BRAND_SHADES.find((hex) => contrastRatio(hex, PAGE_BG_LIGHT) >= 3) ?? BRAND_SHADES[6]
 /** 深色模式大标题色：锚点本色（对暗底对比度充裕） */
 export const HERO_TITLE_DARK = ANCHOR
 
-export const theme = createTheme({
-  colors: {
-    brand: BRAND_TUPLE,
-  },
-  primaryColor: 'brand',
-  primaryShade: { light: 7, dark: 7 },
-  defaultRadius: 'md',
-  fontFamily:
-    '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", Arial, "Microsoft YaHei UI", sans-serif',
-  headings: {
-    fontWeight: '700',
-  },
-  components: {
-    Modal: {
-      styles: {
-        title: { fontWeight: 700 },
-      },
-    },
-  },
+// ---------- 色彩模式上下文（同步 Glisse data-theme） ----------
+export type ColorMode = 'auto' | 'dark' | 'light'
+export type ResolvedScheme = 'dark' | 'light'
+
+const STORAGE_KEY = 'sc-color-scheme'
+const LEGACY_STORAGE_KEY = 'mantine-color-scheme-value'
+
+function readStoredMode(): ColorMode {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY)
+    return stored === 'dark' || stored === 'light' ? stored : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+
+function getSystemScheme(): ResolvedScheme {
+  if (typeof window === 'undefined' || !window.matchMedia) return 'light'
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+interface ThemeContextValue {
+  mode: ColorMode
+  resolvedScheme: ResolvedScheme
+  setMode: (next: ColorMode) => void
+}
+
+const ThemeContext = createContext<ThemeContextValue>({
+  mode: 'auto',
+  resolvedScheme: 'light',
+  setMode: () => {},
 })
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [mode, setModeState] = useState<ColorMode>(readStoredMode)
+  const [systemScheme, setSystemScheme] = useState<ResolvedScheme>(getSystemScheme)
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (e: MediaQueryListEvent) => setSystemScheme(e.matches ? 'dark' : 'light')
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  const resolvedScheme: ResolvedScheme = mode === 'auto' ? systemScheme : mode
+
+  useEffect(() => {
+    const root = document.documentElement
+    if (mode === 'auto') {
+      root.removeAttribute('data-theme')
+    } else {
+      root.setAttribute('data-theme', mode)
+    }
+    root.setAttribute('data-sc-resolved-theme', resolvedScheme)
+  }, [mode, resolvedScheme])
+
+  const setMode = useCallback((next: ColorMode) => {
+    setModeState(next)
+    try {
+      if (next === 'auto') {
+        localStorage.removeItem(STORAGE_KEY)
+        localStorage.removeItem(LEGACY_STORAGE_KEY)
+      } else {
+        localStorage.setItem(STORAGE_KEY, next)
+      }
+    } catch {
+      /* 隐私模式忽略存储异常 */
+    }
+  }, [])
+
+  return createElement(ThemeContext.Provider, { value: { mode, resolvedScheme, setMode } }, children)
+}
+
+export function useThemeMode(): ThemeContextValue {
+  return useContext(ThemeContext)
+}

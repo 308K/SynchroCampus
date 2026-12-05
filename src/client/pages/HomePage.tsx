@@ -1,22 +1,6 @@
-// 首页：演示模式 / 创建 / 加入协同房间，我的房间列表
+// 首页：演示模式 / 创建 / 加入协同房间，我的房间列表（Glisse Glass + Button + Input）
 import { useEffect, useState } from 'react'
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CopyButton,
-  Divider,
-  Grid,
-  Group,
-  SimpleGrid,
-  Stack,
-  Text,
-  TextInput,
-  ThemeIcon,
-  Tooltip,
-} from '@mantine/core'
-import { notifications } from '@mantine/notifications'
+import { Button, Glass, Input } from 'glisse'
 import {
   IconArrowRight,
   IconCheck,
@@ -27,13 +11,14 @@ import {
   IconPalette,
   IconSparkles,
 } from '@tabler/icons-react'
-import { useMantineColorScheme, useComputedColorScheme } from '@mantine/core'
-import { HERO_TITLE_DARK, HERO_TITLE_LIGHT } from '../theme'
+import { HERO_TITLE_DARK, HERO_TITLE_LIGHT, useThemeMode } from '../theme'
 import { api, unwrap, ApiError, tokenStore } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { useAuthUI } from '../auth/AuthUIContext'
 import { RoomConfigForm } from '../components/RoomConfigForm'
+import { toast } from '../components/Toast'
 import { DEMO_ROOM_ID, DEMO_TOKEN, DEMO_USER_ID, DEMO_USERNAME, loadDemoRoom } from '../lib/demo'
+import { copyText } from '../lib/notice'
 import { parseFinalized, type RoomDTO } from '../lib/room'
 import { Temporal, dateRange, fmtDateFull } from '../lib/temporal'
 
@@ -61,11 +46,11 @@ function extractRoomCode(input: string): string | null {
 export function HomePage({ navigate }: HomePageProps) {
   const { user, ready, adoptSession } = useAuth()
   const { openAuth } = useAuthUI()
-  // useComputedColorScheme 把 auto 解析为实际生效值（useMantineColorScheme().colorScheme 在跟随系统时返回字面量 'auto'，不可用于条件判断）
-  const colorScheme = useComputedColorScheme()
+  const { resolvedScheme } = useThemeMode()
   const [rooms, setRooms] = useState<MyRoom[]>([])
   const [joinCode, setJoinCode] = useState('')
   const [loaded, setLoaded] = useState(false)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!user) {
@@ -91,7 +76,7 @@ export function HomePage({ navigate }: HomePageProps) {
           tokenStore.clear()
           setRooms([])
         } else {
-          notifications.show({ color: 'red', message: '房间列表加载失败' })
+          toast.show({ tone: 'danger', message: '房间列表加载失败' })
         }
       } finally {
         if (!cancelled) setLoaded(true)
@@ -106,207 +91,187 @@ export function HomePage({ navigate }: HomePageProps) {
   const handleJoin = () => {
     const code = extractRoomCode(joinCode)
     if (!code) {
-      notifications.show({ color: 'red', message: '请输入6–8位房间短码或完整邀请链接。' })
+      toast.show({ tone: 'danger', message: '请输入6–8位房间短码或完整邀请链接。' })
       return
     }
     navigate(`/room/${code}`)
   }
 
-  // 进入演示模式：端侧注入演示会话并直达示例房间，全程零后端参与
   const handleDemo = () => {
     adoptSession(DEMO_TOKEN, { id: DEMO_USER_ID, username: DEMO_USERNAME })
-    notifications.show({ color: 'brand', message: '已进入演示模式，示例数据加载完成' })
+    toast.show({ tone: 'brand', message: '已进入演示模式，示例数据加载完成' })
     navigate(`/room/${DEMO_ROOM_ID}`)
   }
 
+  const handleCopyInvite = async (roomId: string) => {
+    const ok = await copyText(`${window.location.origin}/#/room/${roomId}`)
+    if (ok) {
+      setCopiedId(roomId)
+      window.setTimeout(() => {
+        setCopiedId((cur) => (cur === roomId ? null : cur))
+      }, 2000)
+    }
+  }
+
   return (
-    <Stack gap="xl" maw={1080} mx="auto" w="100%">
-      <Stack gap="sm" mt={{ base: 'xs', sm: 'md' }}>
-        {/* 大标题：两行，首行主题感知取色（浅色=色阶中对比度≥3:1 的层，深色=#ddaacc 本色）+ 双主题阴影 */}
-        <Stack gap={0} component="header">
-          <Text
-            ff="'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-            fw={800}
-            fz={{ base: '2.6rem', sm: '3.6rem' }}
-            lh={1.12}
-            c={colorScheme === 'dark' ? HERO_TITLE_DARK : HERO_TITLE_LIGHT}
+    <div className="sc-container sc-stack sc-stack--lg">
+      <div className="sc-stack sc-stack--sm" style={{ marginTop: 8 }}>
+        <header>
+          <h1
             className="sc-hero-title"
+            style={{ color: resolvedScheme === 'dark' ? HERO_TITLE_DARK : HERO_TITLE_LIGHT }}
           >
             序时
-          </Text>
-          <Text
-            ff="'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-            fw={800}
-            fz={{ base: '2.6rem', sm: '3.6rem' }}
-            lh={1.12}
-            className="sc-hero-title"
-          >
-            SynchroCampus
-          </Text>
-        </Stack>
-        <Text size="lg" c="dimmed" maw={760}>
+          </h1>
+          <div className="sc-hero-title">SynchroCampus</div>
+        </header>
+        <p className="sc-lead">
           序时以离散时空碰撞与启发式约束规划替代群内接龙与课表导入：成员在2D时间矩阵上涂抹偏好，智能体在端侧毫秒级求解Top-K最优排程，一键定案并派发系统日历。
-        </Text>
-        <Group gap="sm" wrap="wrap">
-          <Button
-            size="md"
-            leftSection={<IconFlask size={17} />}
-            onClick={handleDemo}
-          >
+        </p>
+        <div className="sc-row">
+          <Button variant="filled" size="lg" icon={<IconFlask />} onClick={handleDemo}>
             进入演示模式
           </Button>
-          <Text size="xs" c="dimmed" maw={420}>
+          <span className="sc-text-xs sc-dimmed" style={{ maxWidth: 420 }}>
             免注册载入示例房间与6位模拟成员的全周冲突数据，完整体验涂抹→热力图→决策→定案闭环
-          </Text>
-        </Group>
-        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm" mt="xs">
+          </span>
+        </div>
+        <div className="sc-grid-3" style={{ marginTop: 6 }}>
           {FEATURES.map((f) => (
-            <Group key={f.title} gap="sm" wrap="nowrap" align="flex-start">
-              <ThemeIcon variant="light" color="brand" size={34}>
-                <f.icon size={18} />
-              </ThemeIcon>
-              <div>
-                <Text size="sm" fw={600}>
-                  {f.title}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {f.desc}
-                </Text>
+            <Glass key={f.title} variant="regular" className="sc-glass-card--compact" style={{ borderRadius: 18 }}>
+              <div className="sc-row sc-row--nowrap" style={{ alignItems: 'flex-start' }}>
+                <span className="sc-feature-icon" aria-hidden="true">
+                  <f.icon size={18} />
+                </span>
+                <div>
+                  <div className="sc-text-sm sc-fw-600">{f.title}</div>
+                  <div className="sc-text-xs sc-dimmed">{f.desc}</div>
+                </div>
               </div>
-            </Group>
+            </Glass>
           ))}
-        </SimpleGrid>
-      </Stack>
+        </div>
+      </div>
 
-      <Divider label="发起或加入协同" labelPosition="left" />
+      <div className="sc-divider">发起或加入协同</div>
 
-      <Grid gutter="md">
-        <Grid.Col span={{ base: 12, md: 7 }}>
-          <Card shadow="sm" padding="lg" radius="md" withBorder h="100%">
-            <Stack gap="sm">
-              <Group justify="space-between">
-                <Text fw={700} size="lg">
-                  创建协同房间
-                </Text>
-                {!user && (
-                  <Button size="xs" variant="light" onClick={() => openAuth('register')}>
-                    登录后创建
-                  </Button>
-                )}
-              </Group>
-              {user ? (
-                <RoomConfigForm onCreated={(room) => navigate(`/room/${room.id}`)} />
-              ) : (
-                <Alert color="brand" variant="light">
-                  创建房间需要一个极简账号（仅用户名+密码，注册经Turnstile人机验证）。{ready ? '' : '（会话恢复中…）'}
-                </Alert>
+      <div className="sc-grid-2">
+        <Glass variant="regular" className="sc-glass-card" style={{ borderRadius: 24 }}>
+          <div className="sc-stack sc-stack--sm">
+            <div className="sc-row sc-row--between">
+              <h2 className="sc-heading">创建协同房间</h2>
+              {!user && (
+                <Button size="sm" onClick={() => openAuth('register')}>
+                  登录后创建
+                </Button>
               )}
-            </Stack>
-          </Card>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 5 }}>
-          <Card shadow="sm" padding="lg" radius="md" withBorder h="100%">
-            <Stack gap="sm">
-              <Text fw={700} size="lg">
-                加入房间
-              </Text>
-              <Text size="xs" c="dimmed">
-                粘贴邀请链接或输入短码；成员无需注册即可涂抹时间
-              </Text>
-              <TextInput
-                placeholder="如Ab3xK9aQ或完整链接"
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  // IME 组合输入中确认候选词的 Enter（isComposing / keyCode 229，后者兼容 Safari 乱序）不触发跳转
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) handleJoin()
-                }}
-                rightSection={
-                  <Tooltip label="进入房间">
-                    <Button size="compact-xs" variant="subtle" onClick={handleJoin} disabled={!joinCode.trim()}>
-                      <IconArrowRight size={14} />
-                    </Button>
-                  </Tooltip>
-                }
-              />
-            </Stack>
-          </Card>
-        </Grid.Col>
-      </Grid>
+            </div>
+            {user ? (
+              <RoomConfigForm onCreated={(room) => navigate(`/room/${room.id}`)} />
+            ) : (
+              <div className="sc-alert sc-alert--brand">
+                创建房间需要一个极简账号（仅用户名+密码，注册经Turnstile人机验证）。{ready ? '' : '（会话恢复中…）'}
+              </div>
+            )}
+          </div>
+        </Glass>
+
+        <Glass variant="regular" className="sc-glass-card" style={{ borderRadius: 24 }}>
+          <div className="sc-stack sc-stack--sm">
+            <h2 className="sc-heading">加入房间</h2>
+            <div className="sc-text-xs sc-dimmed">
+              粘贴邀请链接或输入短码；成员无需注册即可涂抹时间
+            </div>
+            <Input
+              aria-label="房间短码或邀请链接"
+              placeholder="如Ab3xK9aQ或完整链接"
+              value={joinCode}
+              onValueChange={setJoinCode}
+              clearable
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) handleJoin()
+              }}
+              trailing={
+                <Button
+                  size="sm"
+                  variant="filled"
+                  icon={<IconArrowRight />}
+                  aria-label="进入房间"
+                  onClick={handleJoin}
+                  disabled={!joinCode.trim()}
+                />
+              }
+            />
+          </div>
+        </Glass>
+      </div>
 
       {user && (
         <>
-          <Divider label={`我的房间（${loaded ? rooms.length : '…'}）`} labelPosition="left" />
+          <div className="sc-divider">我的房间（{loaded ? rooms.length : '…'}）</div>
           {rooms.length === 0 ? (
-            <Alert color="gray" variant="light" icon={<IconFlask size={16} />}>
-              还没有房间。创建一个，或进入演示模式体验多方碰撞决策全流程。
-            </Alert>
+            <Glass variant="regular" className="sc-glass-card--compact" style={{ borderRadius: 18 }}>
+              <div className="sc-row">
+                <IconFlask size={16} style={{ color: 'var(--sc-dimmed)', flexShrink: 0 }} />
+                <span className="sc-text-sm sc-dimmed">
+                  还没有房间。创建一个，或进入演示模式体验多方碰撞决策全流程。
+                </span>
+              </div>
+            </Glass>
           ) : (
-            <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+            <div className="sc-grid-3">
               {rooms.map((r) => {
                 const finalized = parseFinalized(r.finalizedSlot)
                 const start = Temporal.PlainDate.from(r.startDate)
                 const end = Temporal.PlainDate.from(r.endDate)
+                const copied = copiedId === r.id
                 return (
-                  <Card key={r.id} shadow="sm" padding="lg" radius="md" withBorder>
-                    <Stack gap="sm">
-                      <Group justify="space-between" wrap="nowrap">
-                        <Text fw={700} lineClamp={1}>
-                          {r.title}
-                        </Text>
-                        <Badge color={finalized ? 'brand' : 'green'} variant="light">
+                  <Glass key={r.id} variant="regular" className="sc-glass-card" style={{ borderRadius: 22 }}>
+                    <div className="sc-stack sc-stack--sm" style={{ height: '100%' }}>
+                      <div className="sc-row sc-row--between sc-row--nowrap">
+                        <span className="sc-fw-700 sc-truncate">{r.title}</span>
+                        <span className={`sc-badge ${finalized ? 'sc-badge--brand' : 'sc-badge--green'}`}>
                           {finalized ? '已定案' : '进行中'}
-                        </Badge>
-                      </Group>
-                      <Group gap="xs" wrap="wrap">
-                        <Text size="xs" c="dimmed">
+                        </span>
+                      </div>
+                      <div className="sc-row sc-text-xs sc-dimmed" style={{ gap: 8 }}>
+                        <span>
                           {fmtDateFull(start)}~{fmtDateFull(end)}
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          {dateRange(r.startDate, r.endDate).length}天
-                        </Text>
-                      </Group>
-                      <Group gap="xs" wrap="wrap">
-                        <Text size="xs" c="dimmed">
+                        </span>
+                        <span>{dateRange(r.startDate, r.endDate).length}天</span>
+                      </div>
+                      <div className="sc-row sc-text-xs sc-dimmed" style={{ gap: 8 }}>
+                        <span>
                           每日{r.startHour}:00–{r.endHour}:00
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          {r.durationMinutes}分钟
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          {r.participantCount}人已提交
-                        </Text>
-                      </Group>
-                      <Group justify="space-between">
-                        <CopyButton value={`${window.location.origin}/#/room/${r.id}`} timeout={2000}>
-                          {({ copied, copy }) => (
-                            <Button
-                              size="compact-sm"
-                              variant="light"
-                              color={copied ? 'brand' : 'gray'}
-                              onClick={copy}
-                              leftSection={copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
-                            >
-                              复制邀请
-                            </Button>
-                          )}
-                        </CopyButton>
+                        </span>
+                        <span>{r.durationMinutes}分钟</span>
+                        <span>{r.participantCount}人已提交</span>
+                      </div>
+                      <div className="sc-row sc-row--between" style={{ marginTop: 'auto', paddingTop: 4 }}>
                         <Button
-                          size="compact-sm"
-                          rightSection={<IconDoorEnter size={14} />}
+                          size="sm"
+                          icon={copied ? <IconCheck /> : <IconCopy />}
+                          onClick={() => void handleCopyInvite(r.id)}
+                        >
+                          {copied ? '已复制' : '复制邀请'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="filled"
+                          icon={<IconDoorEnter />}
                           onClick={() => navigate(`/room/${r.id}`)}
                         >
                           打开
                         </Button>
-                      </Group>
-                    </Stack>
-                  </Card>
+                      </div>
+                    </div>
+                  </Glass>
                 )
               })}
-            </SimpleGrid>
+            </div>
           )}
         </>
       )}
-    </Stack>
+    </div>
   )
 }

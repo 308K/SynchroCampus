@@ -1,6 +1,6 @@
-// 应用外壳：路由分发 + 认证上下文
+// 应用外壳：Liquid Glass 环境光晕背景 + 悬浮 Toolbar + ScrollArea 路由分发
 import { useCallback, useState } from 'react'
-import { AppShell } from '@mantine/core'
+import { ScrollArea } from 'glisse'
 import { AuthProvider } from './auth/AuthContext'
 import { AuthUIProvider } from './auth/AuthUIContext'
 import { AppNavbar } from './components/AppNavbar'
@@ -23,19 +23,21 @@ function Shell() {
 
   return (
     <AuthUIProvider onOpen={openAuth}>
-      {/* header 96px = 胶囊 72px + 上下各 12px 悬浮间隙（顶部 28px 视觉留白）；胶囊左端半圆与 40px 圆形 Logo 同心（px 16 + Logo 半径 20 = 胶囊半高 36） */}
-      <AppShell header={{ height: 96 }} padding="md">
-        <AppShell.Header>
-          <AppNavbar onOpenAuth={openAuth} />
-        </AppShell.Header>
-        <AppShell.Main>
-          {roomMatch ? (
-            <RoomPage key={roomMatch[1]} id={roomMatch[1]} navigate={navigate} />
-          ) : (
-            <HomePage navigate={navigate} />
-          )}
-        </AppShell.Main>
-      </AppShell>
+      <div className="sc-backdrop" data-glisse-backdrop="" aria-hidden="true" />
+      <div className="sc-app-shell">
+        <header className="sc-navbar-wrap">
+          <AppNavbar onOpenAuth={openAuth} onNavigateHome={() => navigate('/')} />
+        </header>
+        <ScrollArea bar={80} className="sc-scroll-area">
+          <main className="sc-main">
+            {roomMatch ? (
+              <RoomPage key={roomMatch[1]} id={roomMatch[1]} navigate={navigate} />
+            ) : (
+              <HomePage navigate={navigate} />
+            )}
+          </main>
+        </ScrollArea>
+      </div>
       <AuthModal opened={authOpen} onClose={() => setAuthOpen(false)} initialMode={authMode} />
     </AuthUIProvider>
   )

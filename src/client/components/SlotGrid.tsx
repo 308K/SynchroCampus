@@ -26,7 +26,7 @@ export function SlotGrid({ room, renderCell, paintable, gridRef, ...handlers }: 
       <div
         key={`day-${di}`}
         className="sc-grid-day"
-        style={isWeekend(d) ? { color: 'var(--mantine-color-brand-6)' } : undefined}
+        style={isWeekend(d) ? { color: 'var(--sc-brand-accent)' } : undefined}
       >
         {fmtDateLabel(d)}
       </div>,

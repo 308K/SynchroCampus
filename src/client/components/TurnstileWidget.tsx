@@ -2,8 +2,8 @@
 // - 显式渲染（explicit render），每个受保护表面持有独立 widgetId
 // - Token 单次有效：提交后由外部调用 reset() 换取新 Token
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { Box, Text, useComputedColorScheme } from '@mantine/core'
 import { TURNSTILE_SITEKEY } from '../config'
+import { useThemeMode } from '../theme'
 
 export interface TurnstileHandle {
   reset: () => void
@@ -42,9 +42,8 @@ export function TurnstileWidget({ action, onToken, ref }: TurnstileWidgetProps) 
   onTokenRef.current = onToken
   const [widgetId, setWidgetId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  // useComputedColorScheme 会把 auto 解析为实际生效值，并订阅 prefers-color-scheme 变化
-  const computed = useComputedColorScheme()
-  const theme = computed === 'dark' ? 'dark' : 'light'
+  const { resolvedScheme } = useThemeMode()
+  const theme = resolvedScheme === 'dark' ? 'dark' : 'light'
 
   useEffect(() => {
     let cancelled = false
@@ -86,13 +85,13 @@ export function TurnstileWidget({ action, onToken, ref }: TurnstileWidgetProps) 
   )
 
   return (
-    <Box my="xs" style={{ minHeight: 65 }}>
+    <div style={{ minHeight: 65, marginBlock: 4 }}>
       <div ref={containerRef} />
       {loadError && (
-        <Text c="red" size="sm">
+        <div className="sc-text-sm" style={{ color: 'var(--sc-red-text)', marginTop: 6 }}>
           {loadError}
-        </Text>
+        </div>
       )}
-    </Box>
+    </div>
   )
 }

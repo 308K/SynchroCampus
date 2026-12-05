@@ -1,11 +1,13 @@
-// OKLCH 动态知觉热力图 + 人员浮层透视
+// OKLCH 动态知觉热力图 + Liquid Glass 人员透视面板
 import { useMemo, useState, type CSSProperties } from 'react'
-import { Badge, Box, Divider, Group, Popover, Stack, Text, useComputedColorScheme } from '@mantine/core'
+import { Button, Glass } from 'glisse'
+import { IconX } from '@tabler/icons-react'
 import { SlotGrid } from './SlotGrid'
 import { availabilityRatios, slotCensus } from '../lib/mask'
 import { heatComponents, heatGradient, neutralHeat } from '../lib/oklch'
 import { datesOf, slotsPerDay, slotLabel, totalSlots, type ParticipantDTO, type RoomDTO } from '../lib/room'
 import { fmtDateLabel } from '../lib/temporal'
+import { useThemeMode } from '../theme'
 
 interface HeatmapBoardProps {
   room: RoomDTO
@@ -13,21 +15,33 @@ interface HeatmapBoardProps {
   myNickname?: string
 }
 
-function NameBadges({ names, color, highlight }: { names: string[]; color: string; highlight?: string }) {
+function NameBadges({
+  names,
+  tone,
+  highlight,
+}: {
+  names: string[]
+  tone: 'brand' | 'orange' | 'gray'
+  highlight?: string
+}) {
   return (
-    <Group gap={4} mt={2}>
+    <div className="sc-row" style={{ gap: 6, marginTop: 4 }}>
       {names.map((n) => (
-        <Badge key={n} size="sm" variant="light" color={color} fw={n === highlight ? 700 : 400}>
+        <span
+          key={n}
+          className={`sc-badge sc-badge--${tone}`}
+          style={{ fontWeight: n === highlight ? 700 : 500 }}
+        >
           {n}
-        </Badge>
+        </span>
       ))}
-    </Group>
+    </div>
   )
 }
 
 export function HeatmapBoard({ room, participants, myNickname }: HeatmapBoardProps) {
-  // useComputedColorScheme 解析 auto 为实际生效值（跟随系统时 colorScheme 字面量不可判断）
-  const dark = useComputedColorScheme() === 'dark'
+  const { resolvedScheme } = useThemeMode()
+  const dark = resolvedScheme === 'dark'
   const [active, setActive] = useState<number | null>(null)
   const spd = slotsPerDay(room)
   const days = datesOf(room)
@@ -38,78 +52,84 @@ export function HeatmapBoard({ room, participants, myNickname }: HeatmapBoardPro
     return { '--cell-l': String(comp.l), '--cell-c': String(comp.c), '--cell-h': String(comp.h) } as CSSProperties
   }
 
+  const activeDetail = useMemo(() => {
+    if (active == null || participants.length === 0) return null
+    const di = Math.floor(active / spd)
+    const s = active % spd
+    const day = days[di]
+    if (!day) return null
+    return {
+      label: `${fmtDateLabel(day)} ${slotLabel(room, s)}`,
+      ratio: R[active] ?? 0,
+      census: slotCensus(participants, active),
+    }
+  }, [active, participants, spd, days, room, R])
+
   return (
-    <Stack gap="sm">
-      <Box>
+    <div className="sc-stack sc-stack--sm">
+      <div>
         <SlotGrid
           room={room}
-          renderCell={(di, s, maskIndex) => {
-            const day = days[di]
-            const label = `${fmtDateLabel(day)} ${slotLabel(room, s)}`
-            const census = participants.length ? slotCensus(participants, maskIndex) : null
-            const cell = (
-              <div
-                className="sc-cell heatmap-cell"
-                style={cellStyle(R[maskIndex] ?? 0)}
-                onClick={() => setActive(active === maskIndex ? null : maskIndex)}
-              />
-            )
-            if (active !== maskIndex || !census) return cell
-            return (
-              <Popover opened position="bottom" withinPortal withArrow shadow="md" onChange={(o) => { if (!o) setActive(null) }}>
-                <Popover.Target>{cell}</Popover.Target>
-                <Popover.Dropdown>
-                  <Stack gap="xs" miw={210}>
-                    <Text size="sm" fw={700}>
-                      {label}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      综合空闲率{((R[maskIndex] ?? 0) * 100).toFixed(0)}%
-                    </Text>
-                    <Divider my={2} />
-                    {census.available.length > 0 && (
-                      <div>
-                        <Text size="xs" c="brand" fw={600}>
-                          空闲（{census.available.length}）
-                        </Text>
-                        <NameBadges names={census.available} color="brand" highlight={myNickname} />
-                      </div>
-                    )}
-                    {census.tentative.length > 0 && (
-                      <div>
-                        <Text size="xs" c="orange" fw={600}>
-                          勉强（{census.tentative.length}）
-                        </Text>
-                        <NameBadges names={census.tentative} color="orange" highlight={myNickname} />
-                      </div>
-                    )}
-                    {census.busy.length > 0 && (
-                      <div>
-                        <Text size="xs" c="dimmed" fw={600}>
-                          冲突（{census.busy.length}）
-                        </Text>
-                        <NameBadges names={census.busy} color="gray" highlight={myNickname} />
-                      </div>
-                    )}
-                  </Stack>
-                </Popover.Dropdown>
-              </Popover>
-            )
-          }}
+          renderCell={(_di, _s, maskIndex) => (
+            <div
+              className={`sc-cell heatmap-cell${active === maskIndex ? ' heatmap-cell--active' : ''}`}
+              style={cellStyle(R[maskIndex] ?? 0)}
+              onClick={() => setActive(active === maskIndex ? null : maskIndex)}
+            />
+          )}
         />
-      </Box>
+      </div>
 
-      <Group justify="space-between" gap="md" wrap="wrap">
-        <Group gap="sm">
+      {activeDetail && (
+        <Glass variant="regular" className="sc-glass-card--compact" style={{ borderRadius: 18 }}>
+          <div className="sc-stack sc-stack--xs">
+            <div className="sc-row sc-row--between sc-row--nowrap">
+              <div className="sc-row" style={{ gap: 8 }}>
+                <span className="sc-text-sm sc-fw-700">{activeDetail.label}</span>
+                <span className="sc-badge sc-badge--brand sc-tabular">
+                  综合空闲率{(activeDetail.ratio * 100).toFixed(0)}%
+                </span>
+              </div>
+              <Button size="sm" icon={<IconX />} aria-label="关闭人员透视" onClick={() => setActive(null)} />
+            </div>
+
+            {activeDetail.census.available.length > 0 && (
+              <div>
+                <div className="sc-text-xs sc-fw-600" style={{ color: 'var(--sc-brand-text)' }}>
+                  空闲（{activeDetail.census.available.length}）
+                </div>
+                <NameBadges names={activeDetail.census.available} tone="brand" highlight={myNickname} />
+              </div>
+            )}
+            {activeDetail.census.tentative.length > 0 && (
+              <div>
+                <div className="sc-text-xs sc-fw-600" style={{ color: 'var(--sc-orange-text)' }}>
+                  勉强（{activeDetail.census.tentative.length}）
+                </div>
+                <NameBadges names={activeDetail.census.tentative} tone="orange" highlight={myNickname} />
+              </div>
+            )}
+            {activeDetail.census.busy.length > 0 && (
+              <div>
+                <div className="sc-text-xs sc-fw-600 sc-dimmed">
+                  冲突（{activeDetail.census.busy.length}）
+                </div>
+                <NameBadges names={activeDetail.census.busy} tone="gray" highlight={myNickname} />
+              </div>
+            )}
+          </div>
+        </Glass>
+      )}
+
+      <div className="sc-row sc-row--between">
+        <div className="sc-row" style={{ gap: 8 }}>
           <div style={{ width: 160, height: 12, borderRadius: 6, background: heatGradient(dark) }} />
-          <Text size="xs" c="dimmed">
-            无人空闲→全员有空（OKLCH色阶）
-          </Text>
-        </Group>
-        <Text size="xs" c="dimmed">
+          <span className="sc-text-xs sc-dimmed">无人空闲→全员有空（OKLCH色阶）</span>
+        </div>
+        <span className="sc-text-xs sc-dimmed">
           在场{participants.length}人，点击格子查看人员透视，每8秒自动同步
-        </Text>
-      </Group>
-    </Stack>
+        </span>
+      </div>
+    </div>
   )
 }

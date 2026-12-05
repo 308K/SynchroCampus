@@ -1,8 +1,9 @@
-// 定案面板：.ics 日历导出 + Markdown 通告一键复制
-import { Badge, Button, CopyButton, Group, Stack, Text, Tooltip } from '@mantine/core'
-import { IconCalendarDown, IconClipboardText } from '@tabler/icons-react'
+// 定案面板：.ics 日历导出 + Markdown 通告一键复制（Glisse Button）
+import { useState } from 'react'
+import { Button } from 'glisse'
+import { IconCalendarDown, IconCheck, IconClipboardText } from '@tabler/icons-react'
 import { buildIcs, downloadIcs } from '../lib/ics'
-import { buildNoticeMarkdown } from '../lib/notice'
+import { buildNoticeMarkdown, copyText } from '../lib/notice'
 import { Temporal, fmtDateFull } from '../lib/temporal'
 import type { FinalizedSlot, ParticipantDTO, RoomDTO } from '../lib/room'
 
@@ -14,6 +15,7 @@ interface FinalizedPanelProps {
 }
 
 export function FinalizedPanel({ room, slot, participants, inviteLink }: FinalizedPanelProps) {
+  const [copied, setCopied] = useState(false)
   const date = Temporal.PlainDate.from(slot.date)
   const names = participants.map((p) => p.nickname)
   const icsContent = buildIcs({
@@ -27,41 +29,43 @@ export function FinalizedPanel({ room, slot, participants, inviteLink }: Finaliz
   })
   const notice = buildNoticeMarkdown(room, slot, names)
 
+  const handleCopy = async () => {
+    const ok = await copyText(notice)
+    if (ok) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    }
+  }
+
   return (
-    <Stack gap="sm">
-      <Group justify="space-between" wrap="nowrap">
-        <Stack gap={2}>
-          <Text fw={700} fz="lg">
+    <div className="sc-stack sc-stack--sm">
+      <div className="sc-row sc-row--between sc-row--nowrap">
+        <div className="sc-stack sc-stack--xs" style={{ gap: 2 }}>
+          <div className="sc-text-lg sc-fw-700 sc-tabular">
             {fmtDateFull(date)}·{slot.startTime}–{slot.endTime}
-          </Text>
-          <Text size="xs" c="dimmed">
-            时区Asia/Shanghai，内置提前15分钟提醒
-          </Text>
-        </Stack>
-        <Badge color="brand" variant="light" size="lg">
-          {room.durationMinutes}分钟
-        </Badge>
-      </Group>
-      <Group gap="sm">
+          </div>
+          <div className="sc-text-xs sc-dimmed">时区Asia/Shanghai，内置提前15分钟提醒</div>
+        </div>
+        <span className="sc-badge sc-badge--brand">{room.durationMinutes}分钟</span>
+      </div>
+      <div className="sc-row">
         <Button
-          leftSection={<IconCalendarDown size={16} />}
+          variant="filled"
+          icon={<IconCalendarDown />}
           onClick={() => downloadIcs(`synchrocampus-${room.id}.ics`, icsContent)}
         >
           下载日历（.ics）
         </Button>
-        <CopyButton value={notice} timeout={2000}>
-          {({ copied, copy }) => (
-            <Tooltip label={copied ? '已复制' : '复制群通告 Markdown'}>
-              <Button variant="light" leftSection={<IconClipboardText size={16} />} onClick={copy}>
-                {copied ? '已复制' : '复制群通告'}
-              </Button>
-            </Tooltip>
-          )}
-        </CopyButton>
-      </Group>
-      <Text size="xs" c="dimmed">
+        <Button
+          icon={copied ? <IconCheck /> : <IconClipboardText />}
+          onClick={() => void handleCopy()}
+        >
+          {copied ? '已复制' : '复制群通告'}
+        </Button>
+      </div>
+      <div className="sc-text-xs sc-dimmed">
         .ics为RFC 5545标准格式，点击即可唤起Apple Calendar、Google Calendar、华为/小米日历；通告文本可直接粘贴至微信或QQ群。
-      </Text>
-    </Stack>
+      </div>
+    </div>
   )
 }
